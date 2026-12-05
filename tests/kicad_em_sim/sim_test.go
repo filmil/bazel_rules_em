@@ -109,6 +109,23 @@ func TestPlotsAndReport(t *testing.T) {
 		}
 		f.Close()
 	}
+	tsv, err := os.ReadFile(filepath.Join(d, "tdr.tsv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := strings.Split(strings.TrimSuffix(string(tsv), "\n"), "\n")
+	if rows[0] != "t_ps\tZ_P1\tZ_P2" {
+		t.Errorf("tdr.tsv's header is %q", rows[0])
+	}
+	if len(rows) < 100 {
+		t.Errorf("tdr.tsv has %d rows, want 100 or more", len(rows))
+	}
+	for _, r := range rows[1:] {
+		if n := len(strings.Split(r, "\t")); n != 3 {
+			t.Errorf("tdr.tsv row %q has %d columns, want 3", r, n)
+			break
+		}
+	}
 	md, err := os.ReadFile(filepath.Join(d, "report.md"))
 	if err != nil {
 		t.Fatal(err)

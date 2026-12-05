@@ -133,6 +133,9 @@ It writes a directory `<name>/`:
   about 145 ohm reads about 115 ohm with a 161 ps step, and a 30 mm one of
   about 128 ohm reads 125 ohm with a 97 ps step. Raise `f_stop` to see
   shorter features;
+* `tdr.tsv`: the same TDR as a table, for plotting elsewhere: `t_ps`, the
+  time in ps, then `Z_<port>`, each port's impedance in ohm, not clipped
+  (an open end reads thousands of ohm), up to the time each run simulated;
 * `report.md`: the setup, the mesh, S at the band's ends and middle, and
   each port's lowest and highest TDR impedance.
 

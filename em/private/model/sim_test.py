@@ -303,5 +303,23 @@ class FontsTest(unittest.TestCase):
         self.assertIsNotNone(plt)
 
 
+
+class TdrTsvTest(unittest.TestCase):
+    def test_table(self):
+        t = np.array([-1e-12, 0.0, 2.5e-12])
+        zs = {"P1": np.array([50.0, 50.123456, 4000.0]), "P2": np.array([49.5, 50.0, 51.0])}
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "tdr.tsv")
+            sim.tdr_tsv(path, t, zs)
+            with open(path) as f:
+                lines = f.read().splitlines()
+        self.assertEqual(lines[0], "t_ps\tZ_P1\tZ_P2")
+        self.assertEqual(lines[1], "-1.000\t50.0000\t49.5000")
+        self.assertEqual(lines[2], "0.000\t50.1235\t50.0000")
+        # Not clipped: an open end keeps its value.
+        self.assertEqual(lines[3], "2.500\t4000.0000\t51.0000")
+        self.assertEqual(len(lines), 4)
+
+
 if __name__ == "__main__":
     unittest.main()

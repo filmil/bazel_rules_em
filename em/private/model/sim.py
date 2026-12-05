@@ -26,6 +26,8 @@ so the whole S-matrix is known. It writes into out_dir:
   impedance.png     each port's input impedance, real and imaginary
   tdr.png           each port's TDR impedance, from its S11: a step whose
                     rise time (about 1 / f_stop) the report gives
+  tdr.tsv           the same TDR impedances as numbers, not clipped: time
+                    (ps), then one column per port
   report.md         the setup, the mesh, and the numbers behind the plots
 """
 
@@ -263,6 +265,18 @@ def _pyplot():
     return plt
 
 
+def tdr_tsv(path, t, zs):
+    """Writes the TDR as a table: t_ps, then Z_<port> (ohm) per port.
+
+    t is in seconds; zs maps each port's name to its impedances on t, in
+    the order the columns take.
+    """
+    with open(path, "w") as f:
+        f.write("\t".join(["t_ps"] + ["Z_%s" % p for p in zs]) + "\n")
+        for k, tk in enumerate(t):
+            f.write("\t".join(["%.3f" % (tk * 1e12)] + ["%.4f" % zs[p][k] for p in zs]) + "\n")
+
+
 def plot(path, title, xlabel, ylabel, series):
     """A line plot, written without a time or version in its metadata."""
     plt = _pyplot()
@@ -367,6 +381,7 @@ def simulate(out_dir, params, run):
     plot(os.path.join(out_dir, "impedance.png"), "Input impedance", "frequency (GHz)", "Z (ohm)", series)
     tdr_series = []
     tdr_ranges = {}
+    tdr_z = {}
     for p in names:
         t, z = tdr(S11_tdr[p], tdr_df, z0)
         # Up to the time the run simulated: past it, nothing was solved.
@@ -375,10 +390,13 @@ def simulate(out_dir, params, run):
         # so the rest stays readable, and the report says "open".
         tdr_series.append(("Z %s" % p, t[keep] * 1e12, np.minimum(z[keep], 10 * z0)))
         tdr_ranges[p] = (float(z[keep].min()), float(z[keep].max()))
+        tdr_z[p] = z[keep]
+        tdr_t = t[keep]
     rise = rise_time(tdr_n, tdr_df)
     plot(os.path.join(out_dir, "tdr.png"),
          "TDR impedance (rise time %.0f ps, 10-90 %%; shown up to %g ohm)" % (rise * 1e12, 10 * z0),
          "time (ps)", "Z (ohm)", tdr_series)
+    tdr_tsv(os.path.join(out_dir, "tdr.tsv"), tdr_t, tdr_z)
 
     with open(os.path.join(out_dir, "report.md"), "w") as f:
         w = f.write
