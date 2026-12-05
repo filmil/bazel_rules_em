@@ -109,7 +109,13 @@ It writes a directory `<name>/`:
 Each port is a lumped port of `z0` from its pad to the nearest copper layer,
 going away from the pad's layer, with modelled copper under the pad: that
 copper is the reference, so model it, such as `GND`. If no layer has, the
-port ends on the adjacent layer, and the report says so. Every port is excited once, in its own run, so N
+port ends on the adjacent layer, and the report says so, and the port
+floats: it reflects nearly everything. A port whose pad has no plane under
+it can name a reference pad instead (`kicad_em_model`'s `"U4.4:U4.2"`):
+it then lies on its pad's layer, from the pad towards the reference pad in
+X or Y, and a lead of metal runs on from its end to that pad, as a probe's
+ground lead would; the lead's inductance is in the result. A port or lead
+that would cross a third net's copper fails. Every port is excited once, in its own run, so N
 ports take N runs. The copper is drawn as sheets of no thickness, so the
 mesh needs no cells as thin as the copper. The mesh has lines at each
 copper shape's edges and centre, and is at most `mesh_mm`. `air_mm` of air

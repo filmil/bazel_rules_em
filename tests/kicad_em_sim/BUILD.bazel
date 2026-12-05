@@ -57,6 +57,46 @@ determinism_test(
     target = ":line_sim",
 )
 
+# The same board with no GND: D+ and D- alone, each port D+ against the
+# D- pad beside it (a reference pad, "J1.1:J1.2"). The pair is a line of
+# its own, so it passes at low frequency, where a port with nothing under
+# its pad would float and reflect everything.
+kicad_em_model(
+    name = "pair_ref",
+    dielectrics = ["1.51mm 4.5 0.02"],
+    nets = [
+        "D+",
+        "D-",
+    ],
+    pcb = _PCB,
+    ports = {
+        "P1": "J1.1:J1.2",
+        "P2": "R1.2:R1.1",
+    },
+)
+
+kicad_em_sim(
+    name = "pair_ref_sim",
+    air_mm = "3",
+    f_start = "100MHz",
+    f_stop = "6GHz",
+    model = ":pair_ref",
+    points = 21,
+    steps = 14000,
+    tags = ["fdtd"],
+)
+
+go_test(
+    name = "ref_test",
+    size = "small",
+    srcs = ["ref_test.go"],
+    args = ["--dir=$(rlocationpath :pair_ref_sim)"],
+    data = [":pair_ref_sim"],
+    pure = "on",
+    tags = ["fdtd"],
+    deps = ["@rules_go//go/runfiles"],
+)
+
 # With the stub in place of the runner, nothing is solved, so this is not
 # fdtd.
 swap_test(

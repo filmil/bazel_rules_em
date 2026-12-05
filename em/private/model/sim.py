@@ -18,7 +18,12 @@ The copper is drawn as sheets (geometry.build(sheets=True)). Each port is
 a lumped port of z0 from its pad's sheet to the sheet of the nearest
 copper layer, going away from the pad's layer, with modelled copper under
 the pad (the adjacent layer, noted in the report, if none has): as a probe
-would measure the pad against the copper under it. Every port is excited once,
+would measure the pad against the copper under it. A port that names a
+reference pad (kicad_em_model's "U4.4:U4.2") instead lies on its pad's
+layer, from the pad towards the reference pad along X or Y, whichever is
+longer, and a metal lead of the port's width runs on from its end to the
+reference pad: as a probe would measure a pin against a ground pin beside
+it, with its ground lead. Neither may cross copper of a third net. Every port is excited once,
 so the whole S-matrix is known. It writes into out_dir:
 
   <name>.s<N>p      Touchstone 1.1: Hz, S, real and imaginary, R z0
@@ -92,12 +97,53 @@ def port_reference(m, p):
 
 
 def port_box(m, p):
-    """A port's start and stop corners, from its pad's sheet to its
-    reference layer's sheet, and a note if the reference has no copper."""
-    ref, note = port_reference(m, p)
-    z1, z2 = geometry.sheet_z(m, p["layer"]), geometry.sheet_z(m, ref)
+    """A port's start and stop corners, its direction, the boxes of its
+    metal lead (none, or one), and a note if its reference has no copper.
+
+    With no reference pad, the port runs in Z from its reference layer's
+    sheet (start) to its pad's sheet (stop). With one, it lies on the
+    pad's sheet, in X or Y, from the turn towards the reference pad
+    (start) to the pad (stop); the lead, if the pads are not in line, runs
+    from the turn to the reference pad."""
     x, y = p["x"], p["y"]
-    return [x - PORT_HALF, y - PORT_HALF, z2], [x + PORT_HALF, y + PORT_HALF, z1], note
+    if "ref_pad" not in p:
+        ref, note = port_reference(m, p)
+        z1, z2 = geometry.sheet_z(m, p["layer"]), geometry.sheet_z(m, ref)
+        return [x - PORT_HALF, y - PORT_HALF, z2], [x + PORT_HALF, y + PORT_HALF, z1], "z", [], note
+    z = geometry.sheet_z(m, p["layer"])
+    rx, ry = p["ref_x"], p["ref_y"]
+    if max(abs(rx - x), abs(ry - y)) < 2 * PORT_HALF:
+        raise ValueError("port %s: its pad %s and reference pad %s are less than %g mm apart"
+                         % (p["name"], p["pad"], p["ref_pad"], 2 * PORT_HALF))
+    h = PORT_HALF
+    if abs(rx - x) >= abs(ry - y):
+        turn = (rx, y)
+        start, stop, direction = [rx, y - h, z], [x, y + h, z], "x"
+        lead = [[rx - h, y, z], [rx + h, ry, z]]
+    else:
+        turn = (x, ry)
+        start, stop, direction = [x - h, ry, z], [x + h, y, z], "y"
+        lead = [[x, ry - h, z], [rx, ry + h, z]]
+    # In line: the port's end is the reference pad, and no lead is needed.
+    leads = [] if turn == (rx, ry) else [lead]
+    crossing(m, p, [(x, y), turn, (rx, ry)])
+    return start, stop, direction, leads, None
+
+
+def crossing(m, p, path, step=0.05):
+    """Fails if the polyline path, a port's and its lead's, passes over
+    copper on its layer of a net other than the port's and its reference
+    pad's: the port would short to it."""
+    own = {p["net"], p["ref_net"]}
+    shapes = [s for s in m["shapes"] if s["layer"] == p["layer"] and s["net"] not in own]
+    for (x1, y1), (x2, y2) in zip(path, path[1:]):
+        n = max(1, int(math.hypot(x2 - x1, y2 - y1) / step))
+        for k in range(n + 1):
+            pt = (x1 + (x2 - x1) * k / n, y1 + (y2 - y1) * k / n)
+            for s in shapes:
+                if inside(pt, s["points"]):
+                    raise ValueError("port %s: its path from %s to %s crosses %s's copper on %s"
+                                     % (p["name"], p["pad"], p["ref_pad"], s["net"], p["layer"]))
 
 
 def positive(params, key):
@@ -347,17 +393,23 @@ def simulate(out_dir, params, run):
         # enough that they ring on).
         fdtd.SetBoundaryCond(["PML_8"] * 6)
         fdtd.SetCSX(csx)
-        boxes = []
+        boxes, dirs, leads = [], [], []
         for p in ports:
-            start, stop, note = port_box(m, p)
+            start, stop, direction, lead, note = port_box(m, p)
             boxes.append((start, stop))
+            dirs.append(direction)
+            leads += lead
             if note and i == 0:
                 notes.append(note)
+        if leads:
+            metal = csx.AddMetal("port leads")
+            for a, b in leads:
+                metal.AddBox(a, b, priority=15)
         lumped = [
-            fdtd.AddLumpedPort(j + 1, z0, start, stop, "z", excite=1.0 if j == i else 0, priority=20)
+            fdtd.AddLumpedPort(j + 1, z0, start, stop, dirs[j], excite=1.0 if j == i else 0, priority=20)
             for j, (start, stop) in enumerate(boxes)
         ]
-        cells = mesh(csx, m, params, boxes)
+        cells = mesh(csx, m, params, boxes + [tuple(b) for b in leads])
         with tempfile.TemporaryDirectory() as sim_path:
             run(fdtd, sim_path)
             for p in lumped:

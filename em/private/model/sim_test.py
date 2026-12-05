@@ -96,10 +96,50 @@ class GeometryTest(unittest.TestCase):
 
 class PortTest(unittest.TestCase):
     def test_reference_below(self):
-        start, stop, note = sim.port_box(model(), model()["ports"][0])
+        start, stop, direction, leads, note = sim.port_box(model(), model()["ports"][0])
         self.assertIsNone(note)
+        self.assertEqual((direction, leads), ("z", []))
         self.assertEqual(start[2], 0.035)
         self.assertEqual(stop[2], model()["copper"][0]["z"])
+
+    def ref_model(self, rx, ry, net="GND"):
+        """P1 on S at (1, 3), against a reference pad at (rx, ry) on F.Cu."""
+        m = model()
+        m["shapes"].append({"layer": "F.Cu", "net": net, "points": [[rx - 0.2, ry - 0.2], [rx + 0.2, ry - 0.2],
+                                                                     [rx + 0.2, ry + 0.2], [rx - 0.2, ry + 0.2]]})
+        p = dict(m["ports"][0], ref_pad="J1.2", ref_net=net, ref_x=rx, ref_y=ry)
+        return m, p
+
+    def test_ref_in_line(self):
+        # The reference pad 1 mm below: a Y port on F.Cu's sheet, no lead.
+        m, p = self.ref_model(1, 2)
+        start, stop, direction, leads, note = sim.port_box(m, p)
+        z = m["copper"][0]["z"]
+        self.assertEqual((direction, leads, note), ("y", [], None))
+        self.assertEqual(start, [1 - sim.PORT_HALF, 2, z])
+        self.assertEqual(stop, [1 + sim.PORT_HALF, 3, z])
+
+    def test_ref_with_lead(self):
+        # 2 mm left and 0.5 mm down: an X port to (-1, 3), then a lead
+        # down to the pad.
+        m, p = self.ref_model(-1, 2.5)
+        start, stop, direction, leads, _ = sim.port_box(m, p)
+        z = m["copper"][0]["z"]
+        self.assertEqual(direction, "x")
+        self.assertEqual((start[0], stop[0]), (-1, 1))
+        self.assertEqual(leads, [[[-1 - sim.PORT_HALF, 3, z], [-1 + sim.PORT_HALF, 2.5, z]]])
+
+    def test_ref_crossing(self):
+        # A third net's track between the pad and its reference: refused.
+        m, p = self.ref_model(1, 1)
+        m["shapes"].append({"layer": "F.Cu", "net": "X", "points": [[0, 1.9], [2, 1.9], [2, 2.1], [0, 2.1]]})
+        with self.assertRaisesRegex(ValueError, "crosses X's copper on F.Cu"):
+            sim.port_box(m, p)
+
+    def test_ref_too_close(self):
+        m, p = self.ref_model(1.05, 3.05)
+        with self.assertRaisesRegex(ValueError, "less than"):
+            sim.port_box(m, p)
 
     def test_skips_empty_layers(self):
         # On four layers with the pour on B.Cu, the port reaches past the
