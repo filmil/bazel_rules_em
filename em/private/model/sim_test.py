@@ -320,6 +320,11 @@ class TdrTsvTest(unittest.TestCase):
         self.assertEqual(lines[3], "2.500\t4000.0000\t51.0000")
         self.assertEqual(len(lines), 4)
 
+    def test_lengths_must_match(self):
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaises(ValueError):
+                sim.tdr_tsv(os.path.join(d, "tdr.tsv"), np.zeros(3), {"P1": np.zeros(2)})
+
 
 if __name__ == "__main__":
     unittest.main()

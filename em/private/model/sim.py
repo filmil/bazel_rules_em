@@ -269,9 +269,13 @@ def tdr_tsv(path, t, zs):
     """Writes the TDR as a table: t_ps, then Z_<port> (ohm) per port.
 
     t is in seconds; zs maps each port's name to its impedances on t, in
-    the order the columns take.
+    the order the columns take. Every port's run takes the same steps, so
+    all share t; a column of another length is an error.
     """
-    with open(path, "w") as f:
+    for p in zs:
+        if len(zs[p]) != len(t):
+            raise ValueError("TDR of %s has %d samples, t has %d" % (p, len(zs[p]), len(t)))
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write("\t".join(["t_ps"] + ["Z_%s" % p for p in zs]) + "\n")
         for k, tk in enumerate(t):
             f.write("\t".join(["%.3f" % (tk * 1e12)] + ["%.4f" % zs[p][k] for p in zs]) + "\n")
@@ -382,9 +386,11 @@ def simulate(out_dir, params, run):
     tdr_series = []
     tdr_ranges = {}
     tdr_z = {}
+    tdr_t = None
     for p in names:
         t, z = tdr(S11_tdr[p], tdr_df, z0)
-        # Up to the time the run simulated: past it, nothing was solved.
+        # Up to the time the runs simulated (each takes the same steps):
+        # past it, nothing was solved.
         keep = t <= t_end
         # An open end reads as thousands of ohm; the plot stops at 10 z0,
         # so the rest stays readable, and the report says "open".

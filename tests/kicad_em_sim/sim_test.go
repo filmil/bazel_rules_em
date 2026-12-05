@@ -120,11 +120,30 @@ func TestPlotsAndReport(t *testing.T) {
 	if len(rows) < 100 {
 		t.Errorf("tdr.tsv has %d rows, want 100 or more", len(rows))
 	}
+	last := math.Inf(-1)
 	for _, r := range rows[1:] {
-		if n := len(strings.Split(r, "\t")); n != 3 {
-			t.Errorf("tdr.tsv row %q has %d columns, want 3", r, n)
+		cols := strings.Split(r, "\t")
+		if len(cols) != 3 {
+			t.Errorf("tdr.tsv row %q has %d columns, want 3", r, len(cols))
 			break
 		}
+		var v [3]float64
+		for i, c := range cols {
+			x, err := strconv.ParseFloat(c, 64)
+			if err != nil || math.IsNaN(x) || math.IsInf(x, 0) {
+				t.Fatalf("tdr.tsv row %q: column %d is not a finite number", r, i)
+			}
+			v[i] = x
+		}
+		if v[0] <= last {
+			t.Fatalf("tdr.tsv's times do not rise at row %q", r)
+		}
+		// The first row is before the step rises: each port reads its own
+		// 50 ohm.
+		if last == math.Inf(-1) && (math.Abs(v[1]-50) > 2 || math.Abs(v[2]-50) > 2) {
+			t.Errorf("tdr.tsv's first row %q: both ports should read about 50 ohm", r)
+		}
+		last = v[0]
 	}
 	md, err := os.ReadFile(filepath.Join(d, "report.md"))
 	if err != nil {

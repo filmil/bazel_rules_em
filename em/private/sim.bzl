@@ -101,7 +101,8 @@ It writes a directory `<name>/`:
   shorter features;
 * `tdr.tsv`: the same TDR as a table, for plotting elsewhere: `t_ps`, the
   time in ps, then `Z_<port>`, each port's impedance in ohm, not clipped
-  (an open end reads thousands of ohm), up to the time each run simulated;
+  (an open end reads thousands of ohm), up to the time the runs simulated
+  (each takes `steps`, so all ports share the times);
 * `report.md`: the setup, the mesh, S at the band's ends and middle, and
   each port's lowest and highest TDR impedance.
 
