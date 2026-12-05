@@ -150,9 +150,10 @@ toolchain, and nothing is solved. The same board gives the same bytes.
                   "several pads share fails). A through-hole pad's port is on its first " +
                   "layer; `REF.PAD@B.Cu` puts it on another. `REF.PAD:REF.PAD`, such as " +
                   "`\"U4.4:U4.2\"`, names a reference pad too: on another of `nets`, on the " +
-                  "port's layer. The port then runs from its pad to that pad, as a probe " +
-                  "with a ground lead, not to the copper under it: for a board with no " +
-                  "plane under the pad.",
+                  "port's layer, at least 0.2 mm away. A layer goes before the colon " +
+                  "(`REF.PAD@B.Cu:REF.PAD`). The port then runs from its pad to that pad, as " +
+                  "a probe with a ground lead, not to the copper under it: for a board with " +
+                  "no plane under the pad (`kicad_em_sim` says how).",
         ),
         "copper_thickness": attr.string(
             doc = "Each copper layer's thickness, in mm: `\"0.035\"` or `\"0.035mm\"`. The " +

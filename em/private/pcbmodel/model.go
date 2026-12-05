@@ -199,6 +199,9 @@ func Build(b *Board, o Options) (*Model, error) {
 	sort.Strings(names)
 	for _, n := range names {
 		spec, refPad, hasRef := strings.Cut(o.Ports[n], ":")
+		if strings.Contains(refPad, "@") {
+			return nil, fmt.Errorf("port %s: %q: a layer goes on the port's pad, before the colon (REF.PAD@LAYER:REF.PAD)", n, o.Ports[n])
+		}
 		ref, layer, _ := strings.Cut(spec, "@")
 		p, ok := b.Pads[ref]
 		if !ok {

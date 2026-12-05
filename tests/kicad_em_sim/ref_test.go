@@ -30,9 +30,9 @@ func out(t *testing.T) string {
 	return p
 }
 
-// first reads the first frequency's S11 and S21 of a Touchstone 1.1
-// two-port file in Hz, S, RI (S11 S21 S12 S22 on one line).
-func first(t *testing.T, path string) (f float64, s11, s21 complex128) {
+// read reads each frequency's S11 and S21 of a Touchstone 1.1 two-port
+// file in Hz, S, RI (S11 S21 S12 S22 on one line).
+func read(t *testing.T, path string) (fs []float64, s11, s21 []complex128) {
 	t.Helper()
 	file, err := os.Open(path)
 	if err != nil {
@@ -56,19 +56,24 @@ func first(t *testing.T, path string) (f float64, s11, s21 complex128) {
 		if len(v) != 9 {
 			t.Fatalf("%q: %d numbers, want 9", line, len(v))
 		}
-		return v[0], complex(v[1], v[2]), complex(v[3], v[4])
+		fs = append(fs, v[0])
+		s11 = append(s11, complex(v[1], v[2]))
+		s21 = append(s21, complex(v[3], v[4]))
 	}
-	t.Fatalf("%s: no data", path)
-	return
+	if len(fs) == 0 {
+		t.Fatalf("%s: no data", path)
+	}
+	return fs, s11, s21
 }
 
 func db(c complex128) float64 { return 20 * math.Log10(cmplx.Abs(c)) }
 
 func TestPairPasses(t *testing.T) {
-	f, s11, s21 := first(t, filepath.Join(out(t), "pair_ref_sim.s2p"))
-	if f != 1e8 {
-		t.Fatalf("first frequency %g Hz, want 100 MHz", f)
+	fs, s11s, s21s := read(t, filepath.Join(out(t), "pair_ref_sim.s2p"))
+	if fs[0] != 1e8 {
+		t.Fatalf("first frequency %g Hz, want 100 MHz", fs[0])
 	}
+	s11, s21 := s11s[0], s21s[0]
 	// 16 mm of pair is short against the wavelength at 100 MHz: about 15 nH
 	// of loop, some 9 ohm against the ports' 100 in series. A port that
 	// floats reflects nearly all of it (S11 near 0 dB) and passes nothing.
@@ -77,6 +82,17 @@ func TestPairPasses(t *testing.T) {
 	}
 	if d := db(s11); d > -10 {
 		t.Errorf("S11 at 100 MHz is %.2f dB, want below -10 dB", d)
+	}
+}
+
+// Passive at every frequency: no more power out than in. A port whose
+// impedance were wrong could show more.
+func TestPassive(t *testing.T) {
+	fs, s11, s21 := read(t, filepath.Join(out(t), "pair_ref_sim.s2p"))
+	for k, f := range fs {
+		if p := math.Pow(cmplx.Abs(s11[k]), 2) + math.Pow(cmplx.Abs(s21[k]), 2); p > 1.05 {
+			t.Errorf("|S11|^2 + |S21|^2 at %g Hz is %.3f, above 1", f, p)
+		}
 	}
 }
 

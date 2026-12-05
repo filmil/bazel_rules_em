@@ -187,6 +187,17 @@ func TestRefPad(t *testing.T) {
 	if p["ref_pad"] != "J1.2" || p["ref_net"] != "D-" || p["ref_x"] != 102.0 || p["ref_y"] != -105.5 {
 		t.Errorf("P1 %v: want reference J1.2 on D- at (102, -105.5)", p)
 	}
+	// A layer, then a reference pad: GND's through-hole pad on F.Cu,
+	// against D+.
+	o.Nets = []string{"D+", "GND"}
+	o.Ports = map[string]string{"P1": "J1.3@F.Cu:J1.1"}
+	if m, err = Build(board(t), o); err != nil {
+		t.Fatal(err)
+	}
+	if p := m.Ports[0]; p.Layer != "F.Cu" || p.Ref != "J1.1" || p.RefNet != "D+" {
+		t.Errorf("port %+v: want F.Cu against J1.1 on D+", p)
+	}
+	o.Nets = []string{"D+", "D-"}
 	// A port without one has no ref_ keys.
 	o.Ports = map[string]string{"P1": "J1.1"}
 	m, err = Build(board(t), o)
@@ -211,6 +222,8 @@ func TestBuildErrors(t *testing.T) {
 		"ref on own net":   func(o *Options) { o.Ports["P5"] = "J1.1:R1.2" },
 		"ref not modelled": func(o *Options) { o.Nets = []string{"D+", "GND"}; o.Ports = map[string]string{"P5": "J1.1:J1.2"} },
 		"ref other layer":  func(o *Options) { o.Ports["P5"] = "J1.3@B.Cu:J1.1" },
+		"empty ref pad":    func(o *Options) { o.Ports["P5"] = "J1.1:" },
+		"layer after ref":  func(o *Options) { o.Ports["P5"] = "J1.3:J1.1@F.Cu" },
 	} {
 		o := options()
 		change(&o)

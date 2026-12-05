@@ -94,7 +94,7 @@ toolchain, and nothing is solved. The same board gives the same bytes.
 | <a id="kicad_em_model-dielectrics"></a>dielectrics |  The dielectric layers, top first, one per gap between copper layers: `"<thickness>mm <epsilon_r> <loss tangent>"`, such as `"1.51mm 4.5 0.02"`.   | List of strings | required |  |
 | <a id="kicad_em_model-nets"></a>nets |  The nets to model, by the board's names. The reference net (`GND`) too.   | List of strings | required |  |
 | <a id="kicad_em_model-pcb"></a>pcb |  The board: a `.kicad_pcb` (KiCad 7 to 9).   | <a href="https://bazel.build/concepts/labels">Label</a> | required |  |
-| <a id="kicad_em_model-ports"></a>ports |  Ports: a name to a pad, `REF.PAD`, such as `{"P1": "J1.A6"}`. Each pad's net must be one of `nets`, and its name its own (a pad name that several pads share fails). A through-hole pad's port is on its first layer; `REF.PAD@B.Cu` puts it on another. `REF.PAD:REF.PAD`, such as `"U4.4:U4.2"`, names a reference pad too: on another of `nets`, on the port's layer. The port then runs from its pad to that pad, as a probe with a ground lead, not to the copper under it: for a board with no plane under the pad.   | <a href="https://bazel.build/rules/lib/core/dict">Dictionary: String -> String</a> | optional |  `{}`  |
+| <a id="kicad_em_model-ports"></a>ports |  Ports: a name to a pad, `REF.PAD`, such as `{"P1": "J1.A6"}`. Each pad's net must be one of `nets`, and its name its own (a pad name that several pads share fails). A through-hole pad's port is on its first layer; `REF.PAD@B.Cu` puts it on another. `REF.PAD:REF.PAD`, such as `"U4.4:U4.2"`, names a reference pad too: on another of `nets`, on the port's layer, at least 0.2 mm away. A layer goes before the colon (`REF.PAD@B.Cu:REF.PAD`). The port then runs from its pad to that pad, as a probe with a ground lead, not to the copper under it: for a board with no plane under the pad (`kicad_em_sim` says how).   | <a href="https://bazel.build/rules/lib/core/dict">Dictionary: String -> String</a> | optional |  `{}`  |
 | <a id="kicad_em_model-px_per_mm"></a>px_per_mm |  The picture's pixels per mm: 1 to 100.   | Integer | optional |  `20`  |
 
 
@@ -145,11 +145,15 @@ going away from the pad's layer, with modelled copper under the pad: that
 copper is the reference, so model it, such as `GND`. If no layer has, the
 port ends on the adjacent layer, and the report says so, and the port
 floats: it reflects nearly everything. A port whose pad has no plane under
-it can name a reference pad instead (`kicad_em_model`'s `"U4.4:U4.2"`):
-it then lies on its pad's layer, from the pad towards the reference pad in
-X or Y, and a lead of metal runs on from its end to that pad, as a probe's
-ground lead would; the lead's inductance is in the result. A port or lead
-that would cross a third net's copper fails. Every port is excited once, in its own run, so N
+it can name a reference pad instead (`kicad_em_model`'s `"U4.4:U4.2"`).
+It then lies on its pad's layer, along the longer of X and Y between the
+two pads (X if equal), and spans only the gap: from where its pad's copper
+ends to where the reference pad's starts. If that straight line never
+meets the reference pad's copper, the port stops short of it and a lead of
+metal, the port's width, runs on to the reference pad, as a probe's ground
+lead would; the lead's inductance is in the result. The port's gap may
+cross no copper, the lead none but the reference pad's net's, and no two
+ports or leads may overlap: each fails. Every port is excited once, in its own run, so N
 ports take N runs. The copper is drawn as sheets of no thickness, so the
 mesh needs no cells as thin as the copper. The mesh has lines at each
 copper shape's edges and centre, and is at most `mesh_mm`. `air_mm` of air
