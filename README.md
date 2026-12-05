@@ -145,8 +145,12 @@ The solver tests run with `bazel test --config=fdtd //...`.
 The operator runs the `Tag and Release` workflow
 (`.github/workflows/tag-and-release.yml`, `workflow_dispatch`).
 It picks the next version from the conventional commits since the last
-tag, makes the tag, the release and its source archive, and opens one
-pull request on the filmil registry and one on the Bazel Central Registry.
+tag, makes the tag, the release and its source archive, and opens a
+pull request on the filmil registry. It opens one on the Bazel Central
+Registry too only when its `publish_bcr` box is ticked, which it is not by
+default: run BCR's presubmit matrix locally first. A release already
+tagged goes to the BCR later with the `Publish on Bazel Central Registry`
+workflow (`.github/workflows/publish-bcr.yml`) and its tag.
 It needs the repository secret `BCR_PUBLISH_TOKEN`.
 
 None of the modules published here are published with any sort of guarantee
