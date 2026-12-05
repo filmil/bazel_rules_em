@@ -169,6 +169,46 @@ func TestBuild(t *testing.T) {
 	}
 }
 
+// A port may name a reference pad: D+ against D- at each end, with no
+// GND in the model.
+func TestRefPad(t *testing.T) {
+	o := options()
+	o.Nets = []string{"D+", "D-"}
+	o.Ports = map[string]string{"P1": "J1.1:J1.2", "P2": "R1.2:R1.1"}
+	m, err := Build(board(t), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var j struct{ Ports []map[string]any }
+	if err := json.Unmarshal(m.JSON(), &j); err != nil {
+		t.Fatalf("model.json: %v\n%s", err, m.JSON())
+	}
+	p := j.Ports[0]
+	if p["ref_pad"] != "J1.2" || p["ref_net"] != "D-" || p["ref_x"] != 102.0 || p["ref_y"] != -105.5 {
+		t.Errorf("P1 %v: want reference J1.2 on D- at (102, -105.5)", p)
+	}
+	// A layer, then a reference pad: GND's through-hole pad on F.Cu,
+	// against D+.
+	o.Nets = []string{"D+", "GND"}
+	o.Ports = map[string]string{"P1": "J1.3@F.Cu:J1.1"}
+	if m, err = Build(board(t), o); err != nil {
+		t.Fatal(err)
+	}
+	if p := m.Ports[0]; p.Layer != "F.Cu" || p.Ref != "J1.1" || p.RefNet != "D+" {
+		t.Errorf("port %+v: want F.Cu against J1.1 on D+", p)
+	}
+	o.Nets = []string{"D+", "D-"}
+	// A port without one has no ref_ keys.
+	o.Ports = map[string]string{"P1": "J1.1"}
+	m, err = Build(board(t), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(m.JSON()), "ref_") {
+		t.Errorf("a port with no reference pad has ref_ keys:\n%s", m.JSON())
+	}
+}
+
 func TestBuildErrors(t *testing.T) {
 	b := board(t)
 	for what, change := range map[string]func(*Options){
@@ -178,6 +218,12 @@ func TestBuildErrors(t *testing.T) {
 		"copper":           func(o *Options) { o.Copper = 0 },
 		"unknown pad":      func(o *Options) { o.Ports["P5"] = "J9.1" },
 		"pad of other net": func(o *Options) { o.Nets = []string{"D+", "D-"}; o.Ports["P5"] = "J1.3" },
+		"unknown ref pad":  func(o *Options) { o.Ports["P5"] = "J1.1:J9.1" },
+		"ref on own net":   func(o *Options) { o.Ports["P5"] = "J1.1:R1.2" },
+		"ref not modelled": func(o *Options) { o.Nets = []string{"D+", "GND"}; o.Ports = map[string]string{"P5": "J1.1:J1.2"} },
+		"ref other layer":  func(o *Options) { o.Ports["P5"] = "J1.3@B.Cu:J1.1" },
+		"empty ref pad":    func(o *Options) { o.Ports["P5"] = "J1.1:" },
+		"layer after ref":  func(o *Options) { o.Ports["P5"] = "J1.3:J1.1@F.Cu" },
 	} {
 		o := options()
 		change(&o)

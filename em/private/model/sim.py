@@ -18,7 +18,12 @@ The copper is drawn as sheets (geometry.build(sheets=True)). Each port is
 a lumped port of z0 from its pad's sheet to the sheet of the nearest
 copper layer, going away from the pad's layer, with modelled copper under
 the pad (the adjacent layer, noted in the report, if none has): as a probe
-would measure the pad against the copper under it. Every port is excited once,
+would measure the pad against the copper under it. A port that names a
+reference pad (kicad_em_model's "U4.4:U4.2") instead lies on its pad's
+layer, from the pad towards the reference pad along X or Y, whichever is
+longer, and a metal lead of the port's width runs on from its end to the
+reference pad: as a probe would measure a pin against a ground pin beside
+it, with its ground lead. Neither may cross copper of a third net. Every port is excited once,
 so the whole S-matrix is known. It writes into out_dir:
 
   <name>.s<N>p      Touchstone 1.1: Hz, S, real and imaginary, R z0
@@ -43,6 +48,8 @@ import geometry  # noqa: E402
 
 # The pad's side of a lumped port, mm.
 PORT_HALF = 0.1
+# How finely a reference-pad port's path is walked, mm.
+STEP = 0.005
 
 _UNITS = {"Hz": 1.0, "kHz": 1e3, "MHz": 1e6, "GHz": 1e9}
 
@@ -92,12 +99,104 @@ def port_reference(m, p):
 
 
 def port_box(m, p):
-    """A port's start and stop corners, from its pad's sheet to its
-    reference layer's sheet, and a note if the reference has no copper."""
-    ref, note = port_reference(m, p)
-    z1, z2 = geometry.sheet_z(m, p["layer"]), geometry.sheet_z(m, ref)
+    """A port's start and stop corners, its direction, the boxes of its
+    metal lead (none, or one), and a note if its reference has no copper.
+
+    With no reference pad, the port runs in Z from its reference layer's
+    sheet (start) to its pad's sheet (stop). With one, it lies on the
+    pad's sheet along the longer of X and Y (X if equal), from its pad
+    towards the reference pad. It spans only the gap: from where its pad's
+    copper ends (stop) to where the reference pad's copper starts (start),
+    so no copper flanks it. If that straight line never meets the
+    reference pad's copper, it ends PORT_HALF short of the reference pad's
+    centre instead, and a lead of metal, the port's width, covers its end
+    and runs on to the reference pad."""
     x, y = p["x"], p["y"]
-    return [x - PORT_HALF, y - PORT_HALF, z2], [x + PORT_HALF, y + PORT_HALF, z1], note
+    if "ref_pad" not in p:
+        ref, note = port_reference(m, p)
+        z1, z2 = geometry.sheet_z(m, p["layer"]), geometry.sheet_z(m, ref)
+        return [x - PORT_HALF, y - PORT_HALF, z2], [x + PORT_HALF, y + PORT_HALF, z1], "z", [], note
+    z = geometry.sheet_z(m, p["layer"])
+    rx, ry = p["ref_x"], p["ref_y"]
+    h = PORT_HALF
+    if max(abs(rx - x), abs(ry - y)) < 2 * h:
+        raise ValueError("port %s: its pad %s and reference pad %s are less than %g mm apart"
+                         % (p["name"], p["pad"], p["ref_pad"], 2 * h))
+    # u along the port, v across it; xy() turns (u, v) back into (x, y).
+    if abs(rx - x) >= abs(ry - y):
+        direction, (u0, v0), (ur, vr) = "x", (x, y), (rx, ry)
+
+        def xy(u, v):
+            return (u, v)
+    else:
+        direction, (u0, v0), (ur, vr) = "y", (y, x), (ry, rx)
+
+        def xy(u, v):
+            return (v, u)
+    sgn = 1 if ur > u0 else -1
+    layer = p["layer"]
+    signal = [sh for sh in m["shapes"] if sh["layer"] == layer and sh["net"] == p["net"]]
+    reference = [sh for sh in m["shapes"] if sh["layer"] == layer and sh["net"] == p["ref_net"]]
+
+    def on(shapes, u, v):
+        return any(inside(xy(u, v), sh["points"]) for sh in shapes)
+
+    # Where the pad's copper ends, walking from its centre.
+    n = int(math.ceil(abs(ur - u0) / STEP))
+    a = next((u0 + sgn * k * STEP for k in range(n + 1) if not on(signal, u0 + sgn * k * STEP, v0)), u0)
+    # Where the reference pad's copper starts, straight on from the pad.
+    b = next((u0 + sgn * k * STEP for k in range(n + 1)
+              if sgn * (u0 + sgn * k * STEP - a) > 0 and on(reference, u0 + sgn * k * STEP, v0)), None)
+    if b is not None:
+        leads = []
+    elif abs(vr - v0) <= h:
+        raise ValueError("port %s: from %s towards %s it never reaches %s's copper"
+                         % (p["name"], p["pad"], p["ref_pad"], p["ref_pad"]))
+    else:
+        b = ur - sgn * h
+        sv = 1 if vr > v0 else -1
+        lo, hi = xy(ur - h, v0 - sv * h), xy(ur + h, vr)
+        leads = [[[min(lo[0], hi[0]), min(lo[1], hi[1]), z], [max(lo[0], hi[0]), max(lo[1], hi[1]), z]]]
+    if sgn * (b - a) < 5 * STEP:
+        raise ValueError("port %s: no gap between %s's copper and %s's" % (p["name"], p["pad"], p["ref_pad"]))
+    # The port's strip crosses no copper at all; the lead only its
+    # reference pad's net's.
+    clear(m, p, xy, [(a + 2 * sgn * STEP, b - 2 * sgn * STEP)], v0, set())
+    if leads:
+        clear(m, p, lambda u, v: xy(v, u), [(v0, vr)], ur, {p["ref_net"]})
+    s1, s2 = xy(b, v0 - h), xy(a, v0 + h)
+    return [s1[0], s1[1], z], [s2[0], s2[1], z], direction, leads, None
+
+
+def clear(m, p, xy, spans, v0, allowed):
+    """Fails if a strip PORT_HALF either side of v0 along each (u1, u2) in
+    spans, walked every STEP on its centre and both edges, is over copper
+    of p's layer on a net not in allowed: the port would short to it."""
+    shapes = [sh for sh in m["shapes"] if sh["layer"] == p["layer"] and sh["net"] not in allowed]
+    eps = STEP / 2
+    for u1, u2 in spans:
+        n = max(1, int(math.ceil(abs(u2 - u1) / STEP)))
+        for k in range(n + 1):
+            u = u1 + (u2 - u1) * k / n
+            for v in (v0 - PORT_HALF + eps, v0, v0 + PORT_HALF - eps):
+                for sh in shapes:
+                    if inside(xy(u, v), sh["points"]):
+                        raise ValueError("port %s: its path from %s to %s crosses %s's copper on %s"
+                                         % (p["name"], p["pad"], p["ref_pad"], sh["net"], p["layer"]))
+
+
+def apart(ports, geoms):
+    """Fails if two ports' boxes or leads overlap on one layer: they would
+    short together. geoms are port_box's results, in ports' order."""
+    rects = []
+    for p, (start, stop, _, leads, _) in zip(ports, geoms):
+        for a, b in [(start, stop)] + [tuple(lead) for lead in leads]:
+            if a[2] == b[2]:
+                rects.append((p["name"], a[2], min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]), max(a[1], b[1])))
+    for i, r in enumerate(rects):
+        for q in rects[i + 1:]:
+            if r[0] != q[0] and r[1] == q[1] and r[2] < q[4] and q[2] < r[4] and r[3] < q[5] and q[3] < r[5]:
+                raise ValueError("ports %s and %s overlap: they would short together" % (r[0], q[0]))
 
 
 def positive(params, key):
@@ -347,17 +446,24 @@ def simulate(out_dir, params, run):
         # enough that they ring on).
         fdtd.SetBoundaryCond(["PML_8"] * 6)
         fdtd.SetCSX(csx)
-        boxes = []
-        for p in ports:
-            start, stop, note = port_box(m, p)
+        geoms = [port_box(m, p) for p in ports]
+        apart(ports, geoms)
+        boxes, dirs, leads = [], [], []
+        for start, stop, direction, lead, note in geoms:
             boxes.append((start, stop))
+            dirs.append(direction)
+            leads += lead
             if note and i == 0:
                 notes.append(note)
+        if leads:
+            metal = csx.AddMetal("port leads")
+            for a, b in leads:
+                metal.AddBox(a, b, priority=15)
         lumped = [
-            fdtd.AddLumpedPort(j + 1, z0, start, stop, "z", excite=1.0 if j == i else 0, priority=20)
+            fdtd.AddLumpedPort(j + 1, z0, start, stop, dirs[j], excite=1.0 if j == i else 0, priority=20)
             for j, (start, stop) in enumerate(boxes)
         ]
-        cells = mesh(csx, m, params, boxes)
+        cells = mesh(csx, m, params, boxes + [tuple(b) for b in leads])
         with tempfile.TemporaryDirectory() as sim_path:
             run(fdtd, sim_path)
             for p in lumped:

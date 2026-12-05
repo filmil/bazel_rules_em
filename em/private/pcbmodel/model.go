@@ -23,7 +23,9 @@ type Options struct {
 	Nets []string
 	// Ports maps a port's name to a pad, "REF.PAD", such as "J1.A6", or
 	// "REF.PAD@LAYER" for a through-hole pad's port on another layer than
-	// its first.
+	// its first. Either may end in ":REF.PAD", a reference pad on another
+	// modelled net and on the same layer, such as "U4.4:U4.2": the port
+	// then runs from its pad to that pad, not to the copper under it.
 	Ports map[string]string
 	// Copper is each copper layer's thickness, mm.
 	Copper float64
@@ -84,6 +86,10 @@ type Layer struct {
 type Port struct {
 	Name, Pad, Net, Layer string
 	At                    Pt
+	// Ref is the reference pad, if the port names one: the port runs from
+	// At to RefAt on Layer, and RefNet is that pad's net.
+	Ref, RefNet string
+	RefAt       Pt
 }
 
 // Model is what kicad_em_model writes, in the model's frame: mm, X as
@@ -192,7 +198,11 @@ func Build(b *Board, o Options) (*Model, error) {
 	}
 	sort.Strings(names)
 	for _, n := range names {
-		ref, layer, _ := strings.Cut(o.Ports[n], "@")
+		spec, refPad, hasRef := strings.Cut(o.Ports[n], ":")
+		if strings.Contains(refPad, "@") {
+			return nil, fmt.Errorf("port %s: %q: a layer goes on the port's pad, before the colon (REF.PAD@LAYER:REF.PAD)", n, o.Ports[n])
+		}
+		ref, layer, _ := strings.Cut(spec, "@")
 		p, ok := b.Pads[ref]
 		if !ok {
 			return nil, fmt.Errorf("port %s: no pad %s on the board (want REF.PAD, such as J1.A6)", n, ref)
@@ -208,7 +218,24 @@ func Build(b *Board, o Options) (*Model, error) {
 		} else if !contains(p.Layers, layer) {
 			return nil, fmt.Errorf("port %s: pad %s is on %s, not %s", n, ref, strings.Join(p.Layers, ", "), layer)
 		}
-		m.Ports = append(m.Ports, Port{n, ref, p.Net, layer, flip(p.At)})
+		port := Port{Name: n, Pad: ref, Net: p.Net, Layer: layer, At: flip(p.At)}
+		if hasRef {
+			r, ok := b.Pads[refPad]
+			switch {
+			case !ok:
+				return nil, fmt.Errorf("port %s: no reference pad %s on the board (want REF.PAD:REF.PAD, such as U4.4:U4.2)", n, refPad)
+			case b.Shared[refPad] > 0:
+				return nil, fmt.Errorf("port %s: %d pads are named %s, so it names none", n, b.Shared[refPad], refPad)
+			case !want[r.Net]:
+				return nil, fmt.Errorf("port %s: reference pad %s is on net %q, which is not one of the nets modelled", n, refPad, r.Net)
+			case r.Net == p.Net:
+				return nil, fmt.Errorf("port %s: reference pad %s is on the port's own net, %s", n, refPad, p.Net)
+			case !contains(r.Layers, layer):
+				return nil, fmt.Errorf("port %s: reference pad %s is on %s, not the port's layer %s", n, refPad, strings.Join(r.Layers, ", "), layer)
+			}
+			port.Ref, port.RefNet, port.RefAt = refPad, r.Net, flip(r.At)
+		}
+		m.Ports = append(m.Ports, port)
 	}
 	if len(m.Shapes) == 0 {
 		return nil, fmt.Errorf("the nets %s have no copper", strings.Join(nets, ", "))
@@ -271,8 +298,13 @@ func (m *Model) JSON() []byte {
 		if i > 0 {
 			p(",")
 		}
-		p("\n    {\"name\": %s, \"pad\": %s, \"net\": %s, \"layer\": %s, \"x\": %s, \"y\": %s}",
+		p("\n    {\"name\": %s, \"pad\": %s, \"net\": %s, \"layer\": %s, \"x\": %s, \"y\": %s",
 			q(pt.Name), q(pt.Pad), q(pt.Net), q(pt.Layer), f(pt.At.X), f(pt.At.Y))
+		if pt.Ref != "" {
+			p(", \"ref_pad\": %s, \"ref_net\": %s, \"ref_x\": %s, \"ref_y\": %s",
+				q(pt.Ref), q(pt.RefNet), f(pt.RefAt.X), f(pt.RefAt.Y))
+		}
+		p("}")
 	}
 	p("\n  ],\n  \"holes\": [")
 	for i, h := range m.Holes {
