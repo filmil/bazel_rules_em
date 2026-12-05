@@ -148,10 +148,14 @@ It picks the next version from the conventional commits since the last
 tag, makes the tag, the release and its source archive, and opens a
 pull request on the filmil registry. It opens one on the Bazel Central
 Registry too only when its `publish_bcr` box is ticked, which it is not by
-default: run BCR's presubmit matrix locally first. A release already
-tagged goes to the BCR later with the `Publish on Bazel Central Registry`
-workflow (`.github/workflows/publish-bcr.yml`) and its tag.
-It needs the repository secret `BCR_PUBLISH_TOKEN`.
+default. Before ticking it, run BCR's presubmit matrix locally:
+`.bcr/presubmit.yml` lists it, `cd integration && bazel test //...` with
+each Bazel version it names (`USE_BAZEL_VERSION=8.x`, then `9.x`), on
+each of its platforms. A release already tagged goes to the BCR later
+with the `Publish on Bazel Central Registry` workflow
+(`.github/workflows/publish-bcr.yml`) and its tag.
+Both workflows need the repository secret `BCR_PUBLISH_TOKEN`: the filmil
+registry's pull request uses it too.
 
 None of the modules published here are published with any sort of guarantee
 whatsoever. Use at your own risk.
