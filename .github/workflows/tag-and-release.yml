@@ -66,8 +66,10 @@ jobs:
 
   # Every dependency must resolve from the published registries, the
   # filmil registry first and then the BCR, with no flag from .bazelrc
-  # (--ignore_all_rc_files). An override in MODULE.bazel would still
-  # apply, so keep the modules free of them. A release waits for this
+  # (--ignore_all_rc_files). The root MODULE.bazel may have no override:
+  # mod graph would follow it, but modules that depend on this one ignore
+  # it, so the first step fails on any. integration/MODULE.bazel overrides
+  # only this module, with its own source. A release waits for this
   # before anything is tagged. It does not wait for the BCR alone: an hdlf
   # module's dependencies are in the filmil registry first, and the BCR's
   # review takes days (operator, 2026-11-01).
@@ -75,6 +77,8 @@ jobs:
     needs: check
     if: ${{ needs.check.outputs.changed == 'true' }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     container: buildpack-deps:bullseye-curl@sha256:7c8d79c31eb106cca055357456a2fa89b10fa20f254da6fe3eca937439696c62
     strategy:
       matrix:
@@ -98,6 +102,13 @@ jobs:
 
       - name: Checkout
         uses: actions/checkout@v7
+
+      - name: MODULE.bazel has no override
+        run: |
+          if grep -nE '^[[:space:]]*[a-z_]+_override[[:space:]]*\(' MODULE.bazel; then
+            echo "MODULE.bazel has an override; modules that depend on this one ignore it." >&2
+            exit 1
+          fi
 
       - name: Dependencies resolve from the filmil registry and the BCR
         run: bazel --ignore_all_rc_files mod graph --registry=https://raw.githubusercontent.com/filmil/bazel-registry/main --registry=https://bcr.bazel.build > /dev/null
