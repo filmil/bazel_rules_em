@@ -102,12 +102,12 @@ class PortTest(unittest.TestCase):
         self.assertEqual(start[2], 0.035)
         self.assertEqual(stop[2], model()["copper"][0]["z"])
 
-    def ref_model(self, rx, ry, net="GND"):
-        """P1 on S at (1, 3), a pad 0.4 mm square, against a reference pad
+    def ref_model(self, rx, ry, net="GND", r=0.2):
+        """P1 on S at (1, 3), a pad 2r mm square, against a reference pad
         of the same size at (rx, ry) on F.Cu."""
         def pad(n, x, y):
-            return {"layer": "F.Cu", "net": n, "points": [[x - 0.2, y - 0.2], [x + 0.2, y - 0.2],
-                                                         [x + 0.2, y + 0.2], [x - 0.2, y + 0.2]]}
+            return {"layer": "F.Cu", "net": n, "points": [[x - r, y - r], [x + r, y - r],
+                                                         [x + r, y + r], [x - r, y + r]]}
         m = model()
         m["shapes"] = [pad("S", 1, 3), pad(net, rx, ry), m["shapes"][1]]
         p = dict(m["ports"][0], ref_pad="J1.2", ref_net=net, ref_x=rx, ref_y=ry)
@@ -193,6 +193,43 @@ class PortTest(unittest.TestCase):
         s, t, sign = sim.ordered(start, stop, direction)
         self.assertLess(s[1], t[1])
         self.assertEqual(sign, -1)
+
+    def test_ref_edges_off_the_step(self):
+        # Pad edges 0.2013 mm from their centres, between walking steps:
+        # the ends are still exactly on them.
+        m, p = self.ref_model(1, 2, r=0.2013)
+        start, stop, _, _, _ = sim.port_box(m, p)
+        self.assertEqual(start[1], 2 + 0.2013)
+        self.assertEqual(stop[1], 3 - 0.2013)
+
+    def test_ref_right_is_reversed(self):
+        # The reference pad in +X: the box runs from it back to the pad,
+        # which ordered() turns round.
+        m, p = self.ref_model(3, 3)
+        start, stop, direction, _, _ = sim.port_box(m, p)
+        self.assertEqual(direction, "x")
+        self.assertGreater(start[0], stop[0])
+        self.assertEqual(sim.ordered(start, stop, direction)[2], -1)
+
+    def test_ref_lead_reversed(self):
+        # A Y port with an X lead, its reference above: reversed, and the
+        # lead still covers the port's end.
+        m, p = self.ref_model(1.5, 5)
+        start, stop, direction, leads, _ = sim.port_box(m, p)
+        s, t, sign = sim.ordered(start, stop, direction)
+        self.assertEqual(sign, -1)
+        lead = leads[0]
+        self.assertLessEqual(lead[0][1], t[1])
+        self.assertGreaterEqual(lead[1][1], t[1])
+
+    def test_ports_apart_reversed(self):
+        # apart() sorts each box's corners itself, so reversed ports that
+        # overlap are caught too.
+        m, p = self.ref_model(1, 4)
+        g = sim.port_box(m, p)
+        self.assertGreater(g[0][1], g[1][1])
+        with self.assertRaisesRegex(ValueError, "P1 and P2 overlap"):
+            sim.apart([p, dict(p, name="P2")], [g, g])
 
     def test_ports_apart(self):
         m, p = self.ref_model(1, 2)

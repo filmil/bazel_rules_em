@@ -141,29 +141,44 @@ def port_box(m, p):
     def on(shapes, u, v):
         return any(inside(xy(u, v), sh["points"]) for sh in shapes)
 
-    def edge(shapes, u_in, u_out):
-        """The copper's edge between u_in (on shapes) and u_out (off them),
-        to a nanometre: the port's end then falls on the mesh line of the
-        pad's own edge. One a few microns off leaves a sliver cell, whose
-        time step cuts the time a run of fixed steps simulates."""
-        for _ in range(40):
-            mid = (u_in + u_out) / 2
-            if on(shapes, mid, v0):
-                u_in = mid
-            else:
-                u_out = mid
-        return round((u_in + u_out) / 2, 6)
+    def edge(shapes, u1, u2):
+        """Where the line v = v0 crosses an outline of shapes between u1
+        and u2 (the crossing nearest u1), exactly as the outline's own
+        segments give it: the port's end then falls on the mesh line of
+        the pad's edge. One even microns off leaves a sliver cell, whose
+        time step cuts the time a run of fixed steps simulates. None if
+        no outline crosses there."""
+        # A nanometre's slack: the walking steps carry rounding error.
+        lo, hi = min(u1, u2) - 1e-6, max(u1, u2) + 1e-6
+        best = None
+        for sh in shapes:
+            # The outline in (u, v).
+            pts = [(q[0], q[1]) if direction == "x" else (q[1], q[0]) for q in sh["points"]]
+            for k in range(len(pts)):
+                (ua, va), (ub, vb) = pts[k - 1], pts[k]
+                if (va > v0) == (vb > v0):
+                    continue
+                u = ua if ua == ub else ua + (v0 - va) * (ub - ua) / (vb - va)
+                if lo <= u <= hi and (best is None or abs(u - u1) < abs(best - u1)):
+                    best = u
+        return best
 
-    # Where the pad's copper ends, walking from its centre.
+    # Where the pad's copper ends, walking from its centre: the outline
+    # crossing between the last step on it and the first off it.
     n = int(math.ceil(abs(ur - u0) / STEP))
     us = [u0 + sgn * k * STEP for k in range(n + 1)]
     a = next((u for u in us if not on(signal, u, v0)), u0)
     if a != u0:
         a = edge(signal, a - sgn * STEP, a)
-    # Where the reference pad's copper starts, straight on from the pad.
+        if a is None:
+            raise ValueError("port %s: no edge found on %s's copper" % (p["name"], p["pad"]))
+    # Where the reference pad's copper starts, straight on from the pad:
+    # the first outline crossing of it past a, so never behind the pad.
     b = next((u for u in us if sgn * (u - a) > 0 and on(reference, u, v0)), None)
     if b is not None:
-        b = edge(reference, b, b - sgn * STEP)
+        b = edge(reference, a, b)
+        if b is None:
+            raise ValueError("port %s: %s's copper touches %s's" % (p["name"], p["ref_pad"], p["pad"]))
     if b is not None:
         leads = []
     elif abs(vr - v0) <= h:
@@ -206,10 +221,11 @@ def ordered(start, stop, direction):
     """A port's box with start below stop on every axis, and -1 if that
     turned it round along its direction, else +1.
 
-    openEMS's lumped port measures nothing, and reads as an open circuit,
-    when its stop lies below its start along its direction (seen with
-    reference-pad ports pointing in -X or -Y: S11 exactly 1), so every port
-    is handed over in this order. Swapping turns the port's voltage and
+    A reference-pad port's box runs from its reference side (start) to its
+    pad (stop), so when the reference pad lies in +X or +Y of its pad, start
+    is above stop. hdlf_example_sensor's ports of that kind read as open
+    circuits (S11 exactly 1) on hdlf_rules_em 0.1.0, so every port is
+    handed over in this order. Swapping turns the port's voltage and
     current round together, which leaves its own S11 and impedance as they
     are; S between it and another port changes sign, which the caller
     undoes with the sign."""
