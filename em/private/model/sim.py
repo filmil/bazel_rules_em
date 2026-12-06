@@ -185,6 +185,23 @@ def clear(m, p, xy, spans, v0, allowed):
                                          % (p["name"], p["pad"], p["ref_pad"], sh["net"], p["layer"]))
 
 
+def ordered(start, stop, direction):
+    """A port's box with start below stop along its direction, and +1, or
+    -1 if the two were swapped.
+
+    openEMS's lumped port measures nothing, and reads as an open circuit,
+    when its stop lies below its start along its direction (seen with
+    reference-pad ports pointing in -X or -Y: S11 exactly 1), so every port
+    is handed over in this order. Swapping turns the port's voltage and
+    current round together, which leaves its own S11 and impedance as they
+    are; S between it and another port changes sign, which the caller
+    undoes with the sign."""
+    k = "xyz".index(direction)
+    if start[k] > stop[k]:
+        return stop, start, -1
+    return start, stop, 1
+
+
 def apart(ports, geoms):
     """Fails if two ports' boxes or leads overlap on one layer: they would
     short together. geoms are port_box's results, in ports' order."""
@@ -448,10 +465,12 @@ def simulate(out_dir, params, run):
         fdtd.SetCSX(csx)
         geoms = [port_box(m, p) for p in ports]
         apart(ports, geoms)
-        boxes, dirs, leads = [], [], []
+        boxes, dirs, signs, leads = [], [], [], []
         for start, stop, direction, lead, note in geoms:
+            start, stop, sign = ordered(start, stop, direction)
             boxes.append((start, stop))
             dirs.append(direction)
+            signs.append(sign)
             leads += lead
             if note and i == 0:
                 notes.append(note)
@@ -469,7 +488,8 @@ def simulate(out_dir, params, run):
             for p in lumped:
                 p.CalcPort(sim_path, freqs, ref_impedance=z0)
             for j, p in enumerate(lumped):
-                S[j, i] = p.uf_ref / lumped[i].uf_inc
+                # Each port as port_box drew it, whatever ordered() did.
+                S[j, i] = signs[j] * signs[i] * p.uf_ref / lumped[i].uf_inc
             zin[excited["name"]] = lumped[i].uf_tot / lumped[i].if_tot
             # The time the run simulated.
             t_end = float(lumped[i].u_time[-1])

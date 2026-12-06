@@ -77,6 +77,8 @@ func TestPairPasses(t *testing.T) {
 	// 16 mm of pair is short against the wavelength at 100 MHz: about 15 nH
 	// of loop, some 9 ohm against the ports' 100 in series. A port that
 	// floats reflects nearly all of it (S11 near 0 dB) and passes nothing.
+	// P2 points the other way from P1 (D- against D+), so S21 is about -1:
+	// its size counts, not its sign.
 	if d := db(s21); d < -1 {
 		t.Errorf("S21 at 100 MHz is %.2f dB, want above -1 dB", d)
 	}

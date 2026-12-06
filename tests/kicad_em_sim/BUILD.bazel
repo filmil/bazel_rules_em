@@ -57,10 +57,12 @@ determinism_test(
     target = ":line_sim",
 )
 
-# The same board with no GND: D+ and D- alone, each port D+ against the
-# D- pad beside it (a reference pad, "J1.1:J1.2"). The pair is a line of
-# its own, so it passes at low frequency, where a port with nothing under
-# its pad would float and reflect everything.
+# The same board with no GND: D+ and D- alone, each port between the two
+# pads at its end (a reference pad: "J1.1:J1.2"), so both are differential.
+# The pair is a line of its own, so it passes at low frequency, where a
+# port with nothing under its pad would float and reflect everything. P1
+# points down (D+ against D- below it) and P2 up (D- against D+ above it):
+# openEMS once read a port pointing up as an open circuit.
 kicad_em_model(
     name = "pair_ref",
     dielectrics = ["1.51mm 4.5 0.02"],
@@ -71,7 +73,7 @@ kicad_em_model(
     pcb = _PCB,
     ports = {
         "P1": "J1.1:J1.2",
-        "P2": "R1.2:R1.1",
+        "P2": "R1.1:R1.2",
     },
 )
 

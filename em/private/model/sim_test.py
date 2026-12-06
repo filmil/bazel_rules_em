@@ -170,6 +170,26 @@ class PortTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "less than"):
             sim.port_box(m, p)
 
+    def test_ordered(self):
+        # Already in order: as it is. Reversed in Y (a reference pad above
+        # its pad): swapped, sign -1. Only the port's own axis counts.
+        a, b = [0, 2, 1], [1, 3, 1]
+        self.assertEqual(sim.ordered(a, b, "y"), (a, b, 1))
+        self.assertEqual(sim.ordered(b, a, "y"), (a, b, -1))
+        self.assertEqual(sim.ordered([1, 2, 1], [0, 3, 1], "y"), ([1, 2, 1], [0, 3, 1], 1))
+        self.assertEqual(sim.ordered([0, 0, 2], [0, 0, 1], "z")[2], -1)
+
+    def test_ref_above_is_reversed(self):
+        # A reference pad above its pad: port_box draws the port from the
+        # reference side down, which ordered() then turns round.
+        m, p = self.ref_model(1, 4)
+        start, stop, direction, _, _ = sim.port_box(m, p)
+        self.assertEqual(direction, "y")
+        self.assertGreater(start[1], stop[1])
+        s, t, sign = sim.ordered(start, stop, direction)
+        self.assertLess(s[1], t[1])
+        self.assertEqual(sign, -1)
+
     def test_ports_apart(self):
         m, p = self.ref_model(1, 2)
         g = sim.port_box(m, p)
