@@ -77,11 +77,17 @@ func TestPairPasses(t *testing.T) {
 	// 16 mm of pair is short against the wavelength at 100 MHz: about 15 nH
 	// of loop, some 9 ohm against the ports' 100 in series. A port that
 	// floats reflects nearly all of it (S11 near 0 dB) and passes nothing.
+	// P2 is D- against D+, the other way round from P1 (D+ against D-), so
+	// S21 is about -1. Its sign shows that S keeps the ports as drawn when
+	// the simulation turns a box round (sim.py's ordered()).
 	if d := db(s21); d < -1 {
 		t.Errorf("S21 at 100 MHz is %.2f dB, want above -1 dB", d)
 	}
 	if d := db(s11); d > -10 {
 		t.Errorf("S11 at 100 MHz is %.2f dB, want below -10 dB", d)
+	}
+	if real(s21) > -0.5 {
+		t.Errorf("S21 at 100 MHz is %v, want near -1: the ports are drawn opposite ways", s21)
 	}
 }
 

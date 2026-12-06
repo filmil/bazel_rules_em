@@ -141,12 +141,44 @@ def port_box(m, p):
     def on(shapes, u, v):
         return any(inside(xy(u, v), sh["points"]) for sh in shapes)
 
-    # Where the pad's copper ends, walking from its centre.
+    def edge(shapes, u1, u2):
+        """Where the line v = v0 crosses an outline of shapes between u1
+        and u2 (the crossing nearest u1), exactly as the outline's own
+        segments give it: the port's end then falls on the mesh line of
+        the pad's edge. One even microns off leaves a sliver cell, whose
+        time step cuts the time a run of fixed steps simulates. None if
+        no outline crosses there."""
+        # A nanometre's slack: the walking steps carry rounding error.
+        lo, hi = min(u1, u2) - 1e-6, max(u1, u2) + 1e-6
+        best = None
+        for sh in shapes:
+            # The outline in (u, v).
+            pts = [(q[0], q[1]) if direction == "x" else (q[1], q[0]) for q in sh["points"]]
+            for k in range(len(pts)):
+                (ua, va), (ub, vb) = pts[k - 1], pts[k]
+                if (va > v0) == (vb > v0):
+                    continue
+                u = ua if ua == ub else ua + (v0 - va) * (ub - ua) / (vb - va)
+                if lo <= u <= hi and (best is None or abs(u - u1) < abs(best - u1)):
+                    best = u
+        return best
+
+    # Where the pad's copper ends, walking from its centre: the outline
+    # crossing between the last step on it and the first off it.
     n = int(math.ceil(abs(ur - u0) / STEP))
-    a = next((u0 + sgn * k * STEP for k in range(n + 1) if not on(signal, u0 + sgn * k * STEP, v0)), u0)
-    # Where the reference pad's copper starts, straight on from the pad.
-    b = next((u0 + sgn * k * STEP for k in range(n + 1)
-              if sgn * (u0 + sgn * k * STEP - a) > 0 and on(reference, u0 + sgn * k * STEP, v0)), None)
+    us = [u0 + sgn * k * STEP for k in range(n + 1)]
+    a = next((u for u in us if not on(signal, u, v0)), u0)
+    if a != u0:
+        a = edge(signal, a - sgn * STEP, a)
+        if a is None:
+            raise ValueError("port %s: no edge found on %s's copper" % (p["name"], p["pad"]))
+    # Where the reference pad's copper starts, straight on from the pad:
+    # the first outline crossing of it past a, so never behind the pad.
+    b = next((u for u in us if sgn * (u - a) > 0 and on(reference, u, v0)), None)
+    if b is not None:
+        b = edge(reference, a, b)
+        if b is None:
+            raise ValueError("port %s: %s's copper touches %s's" % (p["name"], p["ref_pad"], p["pad"]))
     if b is not None:
         leads = []
     elif abs(vr - v0) <= h:
@@ -183,6 +215,24 @@ def clear(m, p, xy, spans, v0, allowed):
                     if inside(xy(u, v), sh["points"]):
                         raise ValueError("port %s: its path from %s to %s crosses %s's copper on %s"
                                          % (p["name"], p["pad"], p["ref_pad"], sh["net"], p["layer"]))
+
+
+def ordered(start, stop, direction):
+    """A port's box with start below stop on every axis, and -1 if that
+    turned it round along its direction, else +1.
+
+    A reference-pad port's box runs from its reference side (start) to its
+    pad (stop), so when the reference pad lies in +X or +Y of its pad, start
+    is above stop. hdlf_example_sensor's ports of that kind read as open
+    circuits (S11 exactly 1) on hdlf_rules_em 0.1.0, so every port is
+    handed over in this order. Swapping turns the port's voltage and
+    current round together, which leaves its own S11 and impedance as they
+    are; S between it and another port changes sign, which the caller
+    undoes with the sign."""
+    k = "xyz".index(direction)
+    lo = [min(a, b) for a, b in zip(start, stop)]
+    hi = [max(a, b) for a, b in zip(start, stop)]
+    return lo, hi, -1 if start[k] > stop[k] else 1
 
 
 def apart(ports, geoms):
@@ -448,10 +498,12 @@ def simulate(out_dir, params, run):
         fdtd.SetCSX(csx)
         geoms = [port_box(m, p) for p in ports]
         apart(ports, geoms)
-        boxes, dirs, leads = [], [], []
+        boxes, dirs, signs, leads = [], [], [], []
         for start, stop, direction, lead, note in geoms:
+            start, stop, sign = ordered(start, stop, direction)
             boxes.append((start, stop))
             dirs.append(direction)
+            signs.append(sign)
             leads += lead
             if note and i == 0:
                 notes.append(note)
@@ -469,7 +521,8 @@ def simulate(out_dir, params, run):
             for p in lumped:
                 p.CalcPort(sim_path, freqs, ref_impedance=z0)
             for j, p in enumerate(lumped):
-                S[j, i] = p.uf_ref / lumped[i].uf_inc
+                # Each port as port_box drew it, whatever ordered() did.
+                S[j, i] = signs[j] * signs[i] * p.uf_ref / lumped[i].uf_inc
             zin[excited["name"]] = lumped[i].uf_tot / lumped[i].if_tot
             # The time the run simulated.
             t_end = float(lumped[i].u_time[-1])
