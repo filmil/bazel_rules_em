@@ -141,12 +141,29 @@ def port_box(m, p):
     def on(shapes, u, v):
         return any(inside(xy(u, v), sh["points"]) for sh in shapes)
 
+    def edge(shapes, u_in, u_out):
+        """The copper's edge between u_in (on shapes) and u_out (off them),
+        to a nanometre: the port's end then falls on the mesh line of the
+        pad's own edge. One a few microns off leaves a sliver cell, whose
+        time step cuts the time a run of fixed steps simulates."""
+        for _ in range(40):
+            mid = (u_in + u_out) / 2
+            if on(shapes, mid, v0):
+                u_in = mid
+            else:
+                u_out = mid
+        return round((u_in + u_out) / 2, 6)
+
     # Where the pad's copper ends, walking from its centre.
     n = int(math.ceil(abs(ur - u0) / STEP))
-    a = next((u0 + sgn * k * STEP for k in range(n + 1) if not on(signal, u0 + sgn * k * STEP, v0)), u0)
+    us = [u0 + sgn * k * STEP for k in range(n + 1)]
+    a = next((u for u in us if not on(signal, u, v0)), u0)
+    if a != u0:
+        a = edge(signal, a - sgn * STEP, a)
     # Where the reference pad's copper starts, straight on from the pad.
-    b = next((u0 + sgn * k * STEP for k in range(n + 1)
-              if sgn * (u0 + sgn * k * STEP - a) > 0 and on(reference, u0 + sgn * k * STEP, v0)), None)
+    b = next((u for u in us if sgn * (u - a) > 0 and on(reference, u, v0)), None)
+    if b is not None:
+        b = edge(reference, b, b - sgn * STEP)
     if b is not None:
         leads = []
     elif abs(vr - v0) <= h:
@@ -186,8 +203,8 @@ def clear(m, p, xy, spans, v0, allowed):
 
 
 def ordered(start, stop, direction):
-    """A port's box with start below stop along its direction, and +1, or
-    -1 if the two were swapped.
+    """A port's box with start below stop on every axis, and -1 if that
+    turned it round along its direction, else +1.
 
     openEMS's lumped port measures nothing, and reads as an open circuit,
     when its stop lies below its start along its direction (seen with
@@ -197,9 +214,9 @@ def ordered(start, stop, direction):
     are; S between it and another port changes sign, which the caller
     undoes with the sign."""
     k = "xyz".index(direction)
-    if start[k] > stop[k]:
-        return stop, start, -1
-    return start, stop, 1
+    lo = [min(a, b) for a, b in zip(start, stop)]
+    hi = [max(a, b) for a, b in zip(start, stop)]
+    return lo, hi, -1 if start[k] > stop[k] else 1
 
 
 def apart(ports, geoms):

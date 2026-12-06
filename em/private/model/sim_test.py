@@ -122,8 +122,10 @@ class PortTest(unittest.TestCase):
         z = m["copper"][0]["z"]
         self.assertEqual((direction, leads, note), ("y", [], None))
         self.assertEqual((start[0], stop[0], start[2], stop[2]), (1 - sim.PORT_HALF, 1 + sim.PORT_HALF, z, z))
-        self.assertAlmostEqual(start[1], 2.2, delta=2 * sim.STEP)
-        self.assertAlmostEqual(stop[1], 2.8, delta=2 * sim.STEP)
+        # Exactly on the pads' edges, to a nanometre: a port end microns
+        # off one would leave a sliver cell in the mesh.
+        self.assertAlmostEqual(start[1], 2.2, places=6)
+        self.assertAlmostEqual(stop[1], 2.8, places=6)
 
     def test_ref_with_lead(self):
         # 2 mm left and 0.5 mm down: an X port from the pad's edge to
@@ -135,7 +137,7 @@ class PortTest(unittest.TestCase):
         h = sim.PORT_HALF
         self.assertEqual(direction, "x")
         self.assertAlmostEqual(start[0], -1 + h)
-        self.assertAlmostEqual(stop[0], 0.8, delta=2 * sim.STEP)
+        self.assertAlmostEqual(stop[0], 0.8, places=6)
         self.assertEqual(leads, [[[-1 - h, 2.5, z], [-1 + h, 3 + h, z]]])
 
     def test_ref_y_with_x_lead(self):
@@ -145,7 +147,7 @@ class PortTest(unittest.TestCase):
         h = sim.PORT_HALF
         self.assertEqual(direction, "y")
         self.assertAlmostEqual(start[1], 5 - h)
-        self.assertAlmostEqual(stop[1], 3.2, delta=2 * sim.STEP)
+        self.assertAlmostEqual(stop[1], 3.2, places=6)
         z = m["copper"][0]["z"]
         self.assertEqual(leads, [[[1 - h, 5 - h, z], [1.5, 5 + h, z]]])
 
@@ -176,7 +178,9 @@ class PortTest(unittest.TestCase):
         a, b = [0, 2, 1], [1, 3, 1]
         self.assertEqual(sim.ordered(a, b, "y"), (a, b, 1))
         self.assertEqual(sim.ordered(b, a, "y"), (a, b, -1))
-        self.assertEqual(sim.ordered([1, 2, 1], [0, 3, 1], "y"), ([1, 2, 1], [0, 3, 1], 1))
+        # Every axis in order; only the port's own decides the sign.
+        self.assertEqual(sim.ordered([1, 2, 1], [0, 3, 1], "y"), ([0, 2, 1], [1, 3, 1], 1))
+        self.assertEqual(sim.ordered([0, 3, 1], [1, 2, 1], "y"), ([0, 2, 1], [1, 3, 1], -1))
         self.assertEqual(sim.ordered([0, 0, 2], [0, 0, 1], "z")[2], -1)
 
     def test_ref_above_is_reversed(self):
